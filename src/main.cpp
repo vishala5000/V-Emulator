@@ -103,17 +103,24 @@ static void Post(int k,const W&t){ if(stop)return; Log*p=new Log{t,k}; if(!PostM
 static void Stat(const W&s){ if(stop)return; W*p=new W(s); if(!PostMessageW(hwnd,WM_STAT,0,(LPARAM)p))delete p; }
 static void Work(std::function<void()>f){ nwork++; std::thread([f]{ f(); nwork--; }).detach(); }
 static W AdbCmd(const W&a,const W&s){ W c=qt(adbPath); if(!s.empty())c+=L" -s "+qt(s); return c+L" "+a; }
-static void SetPaths(bool lg){
-  legacy=lg;
-W bn=L"bin";
-  binDir=join(exeDir(),bn); ptDir=join(binDir,L"platform-tools");
-  W lr=join(binDir,L"legacy");
-  if(lg){ adbPath=join(lr,L"adb.exe"); scrcpyPath=join(lr,L"scrcpy.exe"); }
-  else { W a=join(binDir,L"adb.exe"); adbPath=fexists(a)?a:join(ptDir,L"adb.exe"); scrcpyPath=join(binDir,L"scrcpy.exe"); }
-  if(!fexists(adbPath)&&fexists(join(ptDir,L"adb.exe"))) adbPath=join(ptDir,L"adb.exe");
+static int prof=0; static W profName=L"win10";
+static const wchar_t* PROFS[3]={L"win10",L"win8",L"win7"};
+static W ProfDir(int p){ return join(join(exeDir(),L"bin"),PROFS[p]); }
+static bool ProfReady(int p){ W d=ProfDir(p);
+  return fexists(join(d,L"adb.exe"))&&fexists(join(d,L"scrcpy.exe"))&&fexists(join(d,L"scrcpy-server")); }
+static void UseProfile(int p){
+  if(p<0)p=0; if(p>2)p=2;
+  prof=p; profName=PROFS[p]; legacy=(p>=2);
+  binDir=ProfDir(p); ptDir=join(binDir,L"platform-tools");
+  adbPath=join(binDir,L"adb.exe"); scrcpyPath=join(binDir,L"scrcpy.exe");
   adbOk=fexists(adbPath); scrcpyOk=fexists(scrcpyPath);
   SetEnvironmentVariableW(L"ADB",adbPath.c_str()); }
-static void InitAdb(){ DWORD mj,mn; OSVer(mj,mn); SetPaths(mj<6||(mj==6&&mn<3)); }
+static void NextProfile(){ for(int p=prof+1;p<=2;p++){ if(ProfReady(p)){ UseProfile(p); return; } } }
+static void SetPaths(bool lg){ UseProfile(lg?2:0); }
+static void InitAdb(){ DWORD mj,mn; OSVer(mj,mn); int p;
+  if(mj>6) p=0; else if(mj==6&&mn>=3) p=1; else p=2;
+  while(p<2&&!ProfReady(p)) p++;
+  UseProfile(p); }
 static W Serial(){ if(devs.empty())return W(); if(cur<0||cur>=(int)devs.size())cur=0; return devs[cur].state==L"device"?devs[cur].serial:W(); }
 static void Anim(){ if(installing>=0||(mirrorOn&&!embedded))SetTimer(hwnd,3,60,0); else KillTimer(hwnd,3); }
 static void GetSdk(){ W s=Serial(); if(s.empty())return; Work([s]{ W o; Run(AdbCmd(L"shell getprop ro.build.version.sdk",s),binDir,[&o](const W&l){o+=l;},8000);
@@ -183,7 +190,7 @@ static void StartMirror(bool safe){ W s=Serial();
   mCancel=false; mirrorOn=true; embedded=false; autoEmbed=true; video=0; mT0=GetTickCount();
   int g=++mGen; W bin=dirOf(scrcpyPath);
   Work([cmd,bin,g]{ int c=Run(cmd,bin,[](const W&l){Post(1,l);},0,&mCancel); if(g==mGen){ mirrorOn=false; PostMessageW(hwnd,WM_MEND,(WPARAM)c,0); } });
-  view=2; Post(4,W(L"Mirror starting (")+ (legacy?L"legacy":L"modern") +L" tools)..."); Anim(); }
+  view=2; Post(4,W(L"Mirror starting (")+ profName +L" tools)..."); Anim(); }
 static void Key(int k){ W s=Serial(); if(s.empty())return; Work([s,k]{ Run(AdbCmd(L"shell input keyevent "+std::to_wstring(k),s),binDir); }); }
 static void Rotate(){ W s=Serial(); if(s.empty())return; rot=(rot+1)%4; int r=rot;
   Work([s,r]{ Run(AdbCmd(L"shell settings put system accelerometer_rotation 0",s),binDir);
@@ -277,7 +284,7 @@ static void DrawSide(Graphics&g){ SolidBrush b(C(0x11151C)); g.FillRectangle(&b,
   RectF ch(18,LH-52,194,24); FR(g,ch,8,C(0x161B23));
   Pill(g,RectF(ch.X+6,ch.Y+4,56,16),adbOk?L"adb OK":L"adb ?",adbOk?C(0x22C55E):C(0xF59E0B));
   Pill(g,RectF(ch.X+68,ch.Y+4,74,16),scrcpyOk?L"scrcpy OK":L"scrcpy ?",scrcpyOk?C(0x22C55E):C(0xF59E0B));
-  TX(g,legacy?L"legacy tools (Win7/8 mode)":L"bundled platform-tools",*fT,C(0x5B6880),18,LH-22); }
+  TX(g,(profName+L" profile tools"),*fT,C(0x5B6880),18,LH-22); }
 static void DrawHead(Graphics&g){ W t=view==1?L"Install":(view==2?L"Play":L"Welcome");
   W s=view==1?L"Drop APK files below - they install to your phone automatically."
      :(view==2?L"Phone screen in this panel - mouse, wheel and keyboard work inside it."
@@ -443,7 +450,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){ switch(m){
   case WM_MEND:{ int c=(int)w; DWORD up=GetTickCount()-mT0; embedded=false; video=0;
     Post(c?3:1,L"Mirror stopped (exit "+std::to_wstring(c)+L")."); Place(); Anim();
     if(c&&up<12000){ if(!safeTried){ safeTried=true; Post(2,L"Retrying with safe settings..."); StartMirror(true); }
-      else if(!legacy){ Post(2,L"Switching to bundled legacy tools (Windows 7/8 compatible)..."); SetPaths(true); safeTried=false; Poll(); StartMirror(true); } }
+      else if(!legacy){ Post(2,L"Switching to an older bundled profile..."); NextProfile(); safeTried=false; Poll(); StartMirror(true); } }
     return 0; }
   case WM_SETFOCUS: if(embedded&&(view==2||fs)&&video)SetFocus(video); return 0;
   case WM_KEYDOWN:
@@ -458,9 +465,9 @@ static Font* MF(const wchar_t*f,float px,int st){ FontFamily ff(f); if(ff.GetLas
 int APIENTRY wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR cl,int){
   InitAdb();
   if(cl&&wcsstr(cl,L"--selftest")){
-    bool a=fexists(adbPath),s=fexists(scrcpyPath),v=fexists(join(binDir,L"scrcpy-server")),p=dexists(ptDir),g=fexists(join(join(binDir,L"legacy"),L"scrcpy.exe"));
+    bool a=fexists(adbPath),s=fexists(scrcpyPath),v=fexists(join(binDir,L"scrcpy-server")),p=dexists(ptDir),g=ProfReady(0)&&ProfReady(1)&&ProfReady(2);
     W r=W(L"V Emulator self-test\r\nbin: ")+binDir+L"\r\nadb: "+(a?L"OK":L"MISSING")+L"\r\nscrcpy: "+(s?L"OK":L"MISSING")
-      +L"\r\nserver: "+(v?L"OK":L"MISSING")+L"\r\nplatform-tools: "+(p?L"OK":L"MISSING")+L"\r\nlegacy: "+(g?L"OK":L"MISSING")+L"\r\n";
+      +L"\r\nserver: "+(v?L"OK":L"MISSING")+L"\r\nplatform-tools: "+(p?L"OK":L"MISSING")+L"\r\nprofiles: "+(g?L"OK":L"MISSING")+L"\r\n";
     bool ok=a&&s&&v&&p; r+=ok?L"RESULT: PASS\r\n":L"RESULT: FAIL\r\n"; std::string u=w2u(r);
     HANDLE f=CreateFileW(join(exeDir(),L"selftest.txt").c_str(),GENERIC_WRITE,0,0,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,0);
     if(f!=INVALID_HANDLE_VALUE){ DWORD n; WriteFile(f,u.data(),(DWORD)u.size(),&n,0); CloseHandle(f); } return ok?0:1; }
@@ -491,9 +498,9 @@ int APIENTRY wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR cl,int){
   host=CreateWindowExW(0,L"VEmuHost",L"",WS_CHILD|WS_CLIPCHILDREN,0,0,10,10,hwnd,0,hi,0);
   DragAcceptFiles(hwnd,TRUE); SetTimer(hwnd,1,2500,0); SetTimer(hwnd,2,100,0);
   Place(); ShowWindow(hwnd,SW_SHOW); UpdateWindow(hwnd);
-  Post(1,W(L"Bundled tools: ")+binDir+(legacy?L"  (legacy mode)":L""));
+  Post(1,W(L"Bundled tools: ")+binDir+(L"  ["+profName+L"]"));
   Work([]{ W o; int c=Run(AdbCmd(L"version",L""),binDir,[&o](const W&l){o+=l+L"\n";},15000);
-    if(c!=0&&!legacy){ SetPaths(true); Post(2,L"Modern platform-tools failed here - switched to bundled legacy tools."); }
+    if(c!=0&&!legacy){ NextProfile(); Post(2,L"Selected tools failed here - switched to an older bundled profile."); }
     else { size_t k=o.find(L'\n'); Post(1,L"Platform-tools: "+trim(k==W::npos?o:o.substr(0,k))); { size_t v=o.find(L"Version "); if(v!=W::npos){ size_t e=o.find(L'\n',v); Post(1,L"adb "+trim(o.substr(v,e==W::npos?W::npos:e-v))); } } }
     Run(AdbCmd(L"start-server",L""),binDir,nullptr,25000);
     Stat(L"ADB server started (bundled). Install your phone driver if it is not detected."); Poll(); });
