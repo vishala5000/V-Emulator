@@ -28,6 +28,6 @@ endif()
 
 if(MINGW)
   target_compile_options(VEmulator PRIVATE -municode -static -static-libgcc -static-libstdc++)
-  target_link_options(VEmulator PRIVATE -municode -mwindows -static -static-libgcc -static-libstdc++ -static-libwinpthread)
+  target_link_options(VEmulator PRIVATE -municode -mwindows -static -static-libgcc -static-libstdc++ )
   target_link_libraries(VEmulator PRIVATE gdiplus comdlg32 dwmapi comctl32 shell32 user32 gdi32 ole32 oleaut32 advapi32 uuid)
 endif()
