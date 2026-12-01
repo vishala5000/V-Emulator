@@ -19,6 +19,9 @@
 #include <cwchar>
 #include <cstdio>
 using std::min; using std::max;
+#include <objbase.h>
+#include <ole2.h>
+#include <unknwn.h>
 #include <gdiplus.h>
 using namespace Gdiplus;
 #pragma comment(lib,"gdiplus.lib")
@@ -263,7 +266,7 @@ static void DrawSide(Graphics&g){ SolidBrush b(C(0x11151C)); g.FillRectangle(&b,
   RectF d(18,232,194,128); FR(g,d,12,C(0x1C222C)); SR(g,d,12,C(0x2A3342));
   TX(g,L"DEVICE",*fT,C(0x8C97A8),d.X+12,d.Y+10);
   bool ok=!Serial().empty(); SolidBrush db(devs.empty()?C(0xEF4444):(ok?C(0x22C55E):C(0xF59E0B)));
-  g.FillEllipse(&db,d.X+12,d.Y+38,8,8);
+  g.FillEllipse(&db,d.X+12,d.Y+38,8.f,8.f);
   W nm=devs.empty()?L"Not connected":devs[min(cur,(int)devs.size()-1)].model;
   W sb=devs.empty()?L"USB driver + USB debugging":(ok?devs[cur].serial:L"Unauthorized - check phone");
   TX(g,nm,*fB,C(0xE8EDF5),d.X+28,d.Y+34,152,true); TX(g,sb,*fT,C(0x8C97A8),d.X+12,d.Y+54,170,true);
