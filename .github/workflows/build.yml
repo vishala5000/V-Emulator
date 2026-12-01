@@ -16,22 +16,17 @@ jobs:
         run: |
           python -m pip install --quiet pillow
           python assets/gen_icon.py
-      - name: Bundle platform-tools + scrcpy into portable App
+      - name: Bundle universal 32-bit tools into portable app
         shell: pwsh
-        run: ./scripts/fetch_tools.ps1 -Stage stage/App
-      - name: Build x64
-        shell: pwsh
-        run: |
-          cmake -S . -B build64 -G "Visual Studio 17 2022" -A x64
-          cmake --build build64 --config Release --parallel
-      - name: Build x86
+        run: ./scripts/fetch_tools.ps1 -Stage stage/VEmulator-Portable
+      - name: Build ONE universal EXE (Win32)
         shell: pwsh
         run: |
           cmake -S . -B build32 -G "Visual Studio 17 2022" -A Win32
           cmake --build build32 --config Release --parallel
-      - name: Package portable folder
+      - name: Package portable app
         shell: pwsh
-        run: ./scripts/package.ps1 -Stage stage/App
+        run: ./scripts/package.ps1 -Stage stage/VEmulator-Portable
       - name: Build installer
         shell: pwsh
         run: |
@@ -46,20 +41,16 @@ jobs:
           }
           if(!(Test-Path $iscc)){ throw "ISCC.exe not found" }
           & $iscc "installer\VEmulator.iss"
-      - name: Smoke test portable exes
+      - name: Smoke test single EXE
         shell: pwsh
         run: |
-          $p=Start-Process "stage/App/VEmulator.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
-          if(Test-Path "stage/App/selftest.txt"){ Get-Content "stage/App/selftest.txt" }
-          if($p.ExitCode -ne 0){ throw "x64 selftest failed" }
-          if(Test-Path "stage/App/VEmulator-x86.exe"){
-            $q=Start-Process "stage/App/VEmulator-x86.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
-            if(Test-Path "stage/App/selftest.txt"){ Get-Content "stage/App/selftest.txt" }
-            if($q.ExitCode -ne 0){ throw "x86 selftest failed" } }
+          $p=Start-Process "stage/VEmulator-Portable/VEmulator.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+          if(Test-Path "stage/VEmulator-Portable/selftest.txt"){ Get-Content "stage/VEmulator-Portable/selftest.txt" }
+          if($p.ExitCode -ne 0){ throw "selftest failed" }
       - name: Make final All-in-One ZIP
         shell: pwsh
         run: |
-          Remove-Item "stage/App/selftest.txt" -Force -ErrorAction SilentlyContinue
+          Remove-Item "stage/VEmulator-Portable/selftest.txt" -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $zip="dist/VEmulator-All-in-One.zip"
           if(Test-Path $zip){ Remove-Item $zip -Force }
@@ -71,4 +62,4 @@ jobs:
         shell: pwsh
         run: |
           $tag="v1.0.${{ github.run_number }}"
-          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "One ZIP: portable app + installer. Full platform-tools + scrcpy bundled. No external downloads."
+          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "ONE universal 32-bit EXE (32/64-bit Windows). One ZIP: installer + portable. Full platform-tools + scrcpy bundled."

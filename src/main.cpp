@@ -102,11 +102,7 @@ static void Work(std::function<void()>f){ nwork++; std::thread([f]{ f(); nwork--
 static W AdbCmd(const W&a,const W&s){ W c=qt(adbPath); if(!s.empty())c+=L" -s "+qt(s); return c+L" "+a; }
 static void SetPaths(bool lg){
   legacy=lg;
-#ifdef _WIN64
-  W bn=L"bin";
-#else
-  W bn=L"bin32";
-#endif
+W bn=L"bin";
   binDir=join(exeDir(),bn); ptDir=join(binDir,L"platform-tools");
   W lr=join(binDir,L"legacy");
   if(lg){ adbPath=join(lr,L"adb.exe"); scrcpyPath=join(lr,L"scrcpy.exe"); }
