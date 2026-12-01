@@ -1,0 +1,7 @@
+build*/
+dist/
+stage/
+_tools/
+selftest.txt
+*.obj
+*.pdb
