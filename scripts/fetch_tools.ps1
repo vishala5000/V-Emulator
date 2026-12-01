@@ -1,4 +1,4 @@
-param([string]$Stage="stage")
+param([string]$Stage="stage/App")
 $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"
 $root=(Get-Location).Path
 $tmp=Join-Path $root "_tools"; New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -36,4 +36,4 @@ foreach($b in @($b64,$b32)){
   foreach($n in @("adb.exe","scrcpy.exe","scrcpy-server")){ if(-not (Test-Path (Join-Path $b $n))){ throw "$n missing in $b" } }
 }
 & (Join-Path $b64 "adb.exe") version
-Write-Host "Bundled: full platform-tools + scrcpy (modern & legacy) for x64 and x86"
+Write-Host "Bundled: full platform-tools + scrcpy modern/legacy for x64 and x86"
