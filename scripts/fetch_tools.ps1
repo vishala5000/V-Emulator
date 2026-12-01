@@ -1,4 +1,4 @@
-param([string]$Stage="stage/VEmulator-Portable")
+param([string]$Stage="stage/VEmulator-Portable",[string]$PtVersion="34.0.3")
 $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"
 $root=(Get-Location).Path
 $tmp=Join-Path $root "_tools"; New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -22,12 +22,27 @@ $ok=$false
 foreach($v in @($ver,"v3.1","v2.7","v2.4")){ try{ Fetch-Scrcpy "win32" $v $bin; $ok=$true; break }catch{ Write-Host "win32 $v failed" } }
 if(-not $ok){ throw "scrcpy win32 download failed" }
 try{ Fetch-Scrcpy "win32" "v1.25" (Join-Path $bin "legacy") }catch{ Write-Host "legacy win32 unavailable" }
-$pz=Join-Path $tmp "pt.zip"
-Invoke-WebRequest "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $pz -TimeoutSec 600
+
+# ---- PINNED Google platform-tools ----
+$pz=Join-Path $tmp "pt.zip"; $got=$false
+foreach($u in @("https://dl.google.com/android/repository/platform-tools_r$PtVersion-windows.zip",
+                "https://dl.google.com/android/repository/platform-tools-latest-windows.zip")){
+  try{ Invoke-WebRequest $u -OutFile $pz -TimeoutSec 600; $got=$true; Write-Host "platform-tools <- $u"; break }
+  catch{ Write-Host "unavailable: $u" }
+}
+if(-not $got){ throw "platform-tools download failed" }
 Expand-Archive $pz -DestinationPath (Join-Path $tmp "pt") -Force
 $pt=Join-Path $tmp "pt/platform-tools"
 Copy-Item $pt (Join-Path $bin "platform-tools") -Recurse -Force
-# IMPORTANT: keep scrcpy's 32-bit adb.exe in bin/ so the app works on 32-bit Windows too.
+# one single adb version everywhere: app + modern scrcpy + legacy scrcpy
+foreach($f in @("adb.exe","AdbWinApi.dll","AdbWinUsbApi.dll")){
+  if(Test-Path (Join-Path $pt $f)){
+    Copy-Item (Join-Path $pt $f) $bin -Force
+    if(Test-Path (Join-Path $bin "legacy")){ Copy-Item (Join-Path $pt $f) (Join-Path $bin "legacy") -Force }
+  }
+}
 foreach($n in @("adb.exe","scrcpy.exe","scrcpy-server")){ if(-not (Test-Path (Join-Path $bin $n))){ throw "$n missing in $bin" } }
-& (Join-Path $bin "adb.exe") version
-Write-Host "Bundled ONE universal 32-bit toolchain (adb/scrcpy) + full platform-tools + legacy"
+$vo = & (Join-Path $bin "adb.exe") version
+$vo | ForEach-Object { Write-Host $_ }
+if((($vo -join "`n")) -notmatch [regex]::Escape($PtVersion)){ throw "Bundled adb is NOT $PtVersion" }
+Write-Host "PINNED platform-tools $PtVersion bundled (app + scrcpy + legacy)"

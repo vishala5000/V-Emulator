@@ -494,7 +494,7 @@ int APIENTRY wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR cl,int){
   Post(1,W(L"Bundled tools: ")+binDir+(legacy?L"  (legacy mode)":L""));
   Work([]{ W o; int c=Run(AdbCmd(L"version",L""),binDir,[&o](const W&l){o+=l+L"\n";},15000);
     if(c!=0&&!legacy){ SetPaths(true); Post(2,L"Modern platform-tools failed here - switched to bundled legacy tools."); }
-    else { size_t k=o.find(L'\n'); Post(1,L"Platform-tools: "+trim(k==W::npos?o:o.substr(0,k))); }
+    else { size_t k=o.find(L'\n'); Post(1,L"Platform-tools: "+trim(k==W::npos?o:o.substr(0,k))); { size_t v=o.find(L"Version "); if(v!=W::npos){ size_t e=o.find(L'\n',v); Post(1,L"adb "+trim(o.substr(v,e==W::npos?W::npos:e-v))); } } }
     Run(AdbCmd(L"start-server",L""),binDir,nullptr,25000);
     Stat(L"ADB server started (bundled). Install your phone driver if it is not detected."); Poll(); });
   Poll();
