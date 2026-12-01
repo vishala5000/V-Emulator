@@ -11,22 +11,32 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+
+      - name: Toolchain info
+        shell: pwsh
+        run: |
+          cmake --version
+          $vw="${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if(Test-Path $vw){ & $vw -latest -products * -property installationPath } else { Write-Host "vswhere missing" }
+
       - name: Generate icon
         shell: pwsh
         run: |
           python -m pip install --quiet pillow
           python assets/gen_icon.py
-      - name: Bundle universal 32-bit tools into portable app
+
+      - name: Bundle universal 32-bit tools
         shell: pwsh
         run: ./scripts/fetch_tools.ps1 -Stage stage/VEmulator-Portable
-      - name: Build ONE universal EXE (Win32)
+
+      - name: Build ONE universal EXE (auto-detect MSVC, x86)
         shell: pwsh
-        run: |
-          cmake -S . -B build32 -G "Visual Studio 17 2022" -A Win32
-          cmake --build build32 --config Release --parallel
+        run: ./scripts/build.ps1 -BuildDir build32 -Arch x86
+
       - name: Package portable app
         shell: pwsh
         run: ./scripts/package.ps1 -Stage stage/VEmulator-Portable
+
       - name: Build installer
         shell: pwsh
         run: |
@@ -41,12 +51,14 @@ jobs:
           }
           if(!(Test-Path $iscc)){ throw "ISCC.exe not found" }
           & $iscc "installer\VEmulator.iss"
+
       - name: Smoke test single EXE
         shell: pwsh
         run: |
           $p=Start-Process "stage/VEmulator-Portable/VEmulator.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
           if(Test-Path "stage/VEmulator-Portable/selftest.txt"){ Get-Content "stage/VEmulator-Portable/selftest.txt" }
           if($p.ExitCode -ne 0){ throw "selftest failed" }
+
       - name: Make final All-in-One ZIP
         shell: pwsh
         run: |
@@ -56,10 +68,12 @@ jobs:
           if(Test-Path $zip){ Remove-Item $zip -Force }
           Compress-Archive -Path "stage/*" -DestinationPath $zip -CompressionLevel Optimal
           Write-Host "Created $zip"
+
       - uses: actions/upload-artifact@v4
         with: { name: VEmulator-All-in-One, path: dist/VEmulator-All-in-One.zip, if-no-files-found: error }
+
       - name: Release
         shell: pwsh
         run: |
           $tag="v1.0.${{ github.run_number }}"
-          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "ONE universal 32-bit EXE (32/64-bit Windows). One ZIP: installer + portable. Full platform-tools + scrcpy bundled."
+          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "ONE universal 32-bit EXE. One ZIP: installer + portable. platform-tools + scrcpy bundled."
