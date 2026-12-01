@@ -12,26 +12,36 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
 
-      - name: Toolchain info
-        shell: pwsh
-        run: |
-          cmake --version
-          $vw="${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if(Test-Path $vw){ & $vw -latest -products * -property installationPath } else { Write-Host "vswhere missing" }
-
       - name: Generate icon
         shell: pwsh
         run: |
           python -m pip install --quiet pillow
           python assets/gen_icon.py
 
-      - name: Bundle universal 32-bit tools
+      - name: Bundle universal 32-bit tool profiles
         shell: pwsh
         run: ./scripts/fetch_tools.ps1 -Stage stage/VEmulator-Portable
 
-      - name: Build ONE universal EXE (auto-detect MSVC, x86)
-        shell: pwsh
-        run: ./scripts/build.ps1 -BuildDir build32 -Arch x86
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: >-
+            mingw-w64-i686-toolchain
+            mingw-w64-i686-cmake
+            mingw-w64-i686-ninja
+
+      - name: Build Win7-safe EXE (MinGW32)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build32 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_RC_COMPILER=windres
+          cmake --build build32 --verbose
+          test -f build32/out/VEmulator.exe || { echo "EXE missing"; exit 1; }
+          if objdump -p build32/out/VEmulator.exe | grep -qi "GetSystemTimePreciseAsFileTime"; then
+            echo "FORBIDDEN Windows 8+ import found"
+            exit 1
+          fi
+          echo "EXE OK: build32/out/VEmulator.exe"
 
       - name: Package portable app
         shell: pwsh
@@ -76,4 +86,4 @@ jobs:
         shell: pwsh
         run: |
           $tag="v1.0.${{ github.run_number }}"
-          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "ONE universal 32-bit EXE. One ZIP: installer + portable. platform-tools + scrcpy bundled."
+          gh release create $tag "dist/VEmulator-All-in-One.zip" --target "${{ github.sha }}" --title "V Emulator $tag All-in-One" --notes "Win7-safe single 32-bit EXE. One ZIP: installer + portable. platform-tools + scrcpy bundled with OS auto-profiles."

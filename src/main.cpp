@@ -12,7 +12,6 @@
 #include <string>
 #include <vector>
 #include <deque>
-#include <thread>
 #include <atomic>
 #include <functional>
 #include <cwctype>
@@ -50,6 +49,9 @@ static W join(W a,W b){ return a.empty()?b:a+L"\\"+b; }
 static bool fexists(W p){ DWORD a=GetFileAttributesW(p.c_str()); return a!=INVALID_FILE_ATTRIBUTES&&!(a&FILE_ATTRIBUTE_DIRECTORY); }
 static bool dexists(W p){ DWORD a=GetFileAttributesW(p.c_str()); return a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_DIRECTORY); }
 static W qt(W s){ return L"\""+s+L"\""; }
+static W Pad2(int v){ W r=std::to_wstring(v); if(r.size()<2) r=L"0"+r; return r; }
+static W StampName(const SYSTEMTIME&t){ return L"VEmu_"+std::to_wstring(t.wYear)+Pad2(t.wMonth)+Pad2(t.wDay)+L"_"+Pad2(t.wHour)+Pad2(t.wMinute)+Pad2(t.wSecond)+L".png"; }
+
 static void mkdirs(W p){ W c; for(size_t i=0;i<p.size();i++){ c+=p[i]; if((p[i]==L'\\'||i+1==p.size())&&c.size()>3&&!dexists(c)) CreateDirectoryW(c.c_str(),0); } }
 static std::vector<W> findApks(W d,int depth){ std::vector<W> o; if(depth<0)return o;
   WIN32_FIND_DATAW fd{}; HANDLE h=FindFirstFileW((d+L"\\*").c_str(),&fd); if(h==INVALID_HANDLE_VALUE)return o;
@@ -77,10 +79,10 @@ static int Run(const W&cmd,const W&dir,const std::function<void(const W&)>&out=n
   if(!acc.empty()&&out)out(u2w(acc));
   WaitForSingleObject(pi.hProcess,3000); DWORD c=0; GetExitCodeProcess(pi.hProcess,&c);
   CloseHandle(r); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return (int)c; }
-typedef LONG (WINAPI *RtlGV)(PRTL_OSVERSIONINFOW);
+typedef LONG (WINAPI *RtlGV)(OSVERSIONINFOW*);
 static void OSVer(DWORD&mj,DWORD&mn){ mj=6;mn=1; HMODULE n=GetModuleHandleW(L"ntdll.dll");
   if(n){ RtlGV f=(RtlGV)GetProcAddress(n,"RtlGetVersion");
-    if(f){ RTL_OSVERSIONINFOW o{}; o.dwOSVersionInfoSize=sizeof(o); if(f(&o)==0){mj=o.dwMajorVersion;mn=o.dwMinorVersion;} } } }
+    if(f){ OSVERSIONINFOW o{}; o.dwOSVersionInfoSize=sizeof(o); if(f(&o)==0){mj=o.dwMajorVersion;mn=o.dwMinorVersion;} } } }
 
 struct Dev{W serial,state,model;}; struct Item{W path,name;int st;}; struct Log{W t;int k;}; struct Hit{RECT r;int id;W tip;};
 static HWND hwnd=0,host=0; static float SC=1,LW=1200,LH=800; static int view=0; static bool fs=false;
@@ -101,7 +103,10 @@ static RectF rSide,rHead,rCont,rStat,rDrop,rOpt,rQ,rLog,rVid,rRow1,rRow2;
 static void Redraw(){ if(hwnd)InvalidateRect(hwnd,0,FALSE); }
 static void Post(int k,const W&t){ if(stop)return; Log*p=new Log{t,k}; if(!PostMessageW(hwnd,WM_LOG,0,(LPARAM)p))delete p; }
 static void Stat(const W&s){ if(stop)return; W*p=new W(s); if(!PostMessageW(hwnd,WM_STAT,0,(LPARAM)p))delete p; }
-static void Work(std::function<void()>f){ nwork++; std::thread([f]{ f(); nwork--; }).detach(); }
+struct WorkData{ std::function<void()> f; };
+static DWORD WINAPI WorkProc(LPVOID p){ WorkData* d=(WorkData*)p; d->f(); delete d; nwork--; return 0; }
+static void Work(std::function<void()>f){ nwork++; WorkData* d=new WorkData{f}; HANDLE h=CreateThread(0,0,WorkProc,d,0,0); if(h)CloseHandle(h); else { delete d; nwork--; } }
+
 static W AdbCmd(const W&a,const W&s){ W c=qt(adbPath); if(!s.empty())c+=L" -s "+qt(s); return c+L" "+a; }
 static int prof=0; static W profName=L"win10";
 static const wchar_t* PROFS[3]={L"win10",L"win8",L"win7"};
@@ -198,8 +203,7 @@ static void Rotate(){ W s=Serial(); if(s.empty())return; rot=(rot+1)%4; int r=ro
 static void Shot(){ W s=Serial(); if(s.empty())return;
   Work([s]{ wchar_t up[2048]; DWORD n=GetEnvironmentVariableW(L"USERPROFILE",up,2048);
     W d=join(join(n?W(up,n):exeDir(),L"Pictures"),L"VEmulator"); mkdirs(d);
-    SYSTEMTIME t; GetLocalTime(&t); wchar_t nb[80];
-    swprintf(nb,80,L"VEmu_%04d%02d%02d_%02d%02d%02d.png",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+    SYSTEMTIME t; GetLocalTime(&t); W nb=StampName(t);
     W f=join(d,nb), cmd=L"cmd /c \"\""+adbPath+L"\" -s "+s+L" exec-out screencap -p > \""+f+L"\"\"";
     int c=Run(cmd,binDir,nullptr,25000);
     if(c==0&&fexists(f)){ Post(4,L"Screenshot: "+f); Stat(L"Saved to "+d); } else Post(3,L"Screenshot failed."); }); }
