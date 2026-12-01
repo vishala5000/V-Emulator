@@ -473,7 +473,8 @@ int APIENTRY wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR cl,int){
     if(f!=INVALID_HANDLE_VALUE){ DWORD n; WriteFile(f,u.data(),(DWORD)u.size(),&n,0); CloseHandle(f); } return ok?0:1; }
   HANDLE mx=CreateMutexW(0,TRUE,L"VEmulator.Single");
   if(mx&&GetLastError()==ERROR_ALREADY_EXISTS){ HWND p=FindWindowW(L"VEmuMain",0); if(p){ShowWindow(p,SW_RESTORE);SetForegroundWindow(p);} return 0; }
-  InitCommonControls(); ULONG_PTR gt; GdiplusStartupInput gi; GdiplusStartup(&gt,&gi,0);
+  InitCommonControls();
+  SetProcessDPIAware(); ULONG_PTR gt; GdiplusStartupInput gi; GdiplusStartup(&gt,&gi,0);
   fBig=MF(L"Segoe UI",28,FontStyleBold); fH=MF(L"Segoe UI",18,FontStyleBold); fN=MF(L"Segoe UI",14,FontStyleBold);
   fB=MF(L"Segoe UI",12.5f,FontStyleRegular); fBtn=MF(L"Segoe UI",12,FontStyleBold); fS=MF(L"Segoe UI",11,FontStyleRegular);
   fT=MF(L"Segoe UI",9.5f,FontStyleRegular); fM=MF(L"Consolas",11,FontStyleRegular);
