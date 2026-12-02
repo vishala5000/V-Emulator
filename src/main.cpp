@@ -187,8 +187,24 @@ static BOOL CALLBACK EnumScrcpy(HWND h,LPARAM lp){
   if(q){ wchar_t exe[1024]; DWORD sz=1024; if(q(pr,0,exe,&sz)){ W p=low(exe); if(p.find(L"scrcpy.exe")!=W::npos){ d->found=h; CloseHandle(pr); return FALSE; } } }
   CloseHandle(pr); return TRUE;
 }
+static bool overlay=false;
+static void Overlay(){
+  if(!video||!IsWindow(video))return;
+  autoEmbed=false; embedded=false; overlay=true;
+  SetParent(video,0);
+  LONG_PTR st=GetWindowLongPtrW(video,GWL_STYLE);
+  st&=~(WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX);
+  st|=WS_POPUP|WS_VISIBLE;
+  SetWindowLongPtrW(video,GWL_STYLE,st);
+  SetWindowLongPtrW(video,GWL_EXSTYLE,GetWindowLongPtrW(video,GWL_EXSTYLE)&~(WS_EX_TOPMOST));
+  SetWindowLongPtrW(video,GWL_HWNDPARENT,(LONG_PTR)hwnd);
+  RECT r; GetClientRect(host,&r); POINT p{0,0}; MapWindowPoints(host,0,&p,1);
+  SetWindowPos(video,HWND_TOP,p.x,p.y,r.right,r.bottom,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
+  Post(4,L"Mirror overlay mode active.");
+}
+
 static void Embed(){
-  if(!mirrorOn||!autoEmbed)return;
+  if(!mirrorOn||!autoEmbed||overlay)return;
   if(embedded){ if(!IsWindow(video)){embedded=false;video=0;} return; }
   if(!video){
     video=FindWindowW(0,mTitle.c_str());
@@ -200,19 +216,23 @@ static void Embed(){
   st|=WS_CHILD|WS_VISIBLE;
   SetWindowLongPtrW(video,GWL_STYLE,st);
   SetWindowLongPtrW(video,GWL_EXSTYLE,GetWindowLongPtrW(video,GWL_EXSTYLE)&~(WS_EX_APPWINDOW|WS_EX_WINDOWEDGE|WS_EX_CLIENTEDGE|WS_EX_DLGMODALFRAME|WS_EX_TOPMOST));
-  SetParent(video,host);
+  SetWindowLongPtrW(video,GWL_HWNDPARENT,0);
+  SetLastError(0);
+  HWND prev=SetParent(video,host);
+  if(!prev && GetLastError()!=0){ Post(3,L"Dock failed - switching to overlay."); Overlay(); return; }
   SetWindowPos(video,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED|SWP_SHOWWINDOW);
-  embedded=true;
+  embedded=true; overlay=false;
   Post(4,L"Mirror docked into panel.");
   if(view==2)SetFocus(video);
 }
 
-static void Undock(){ if(!video||!IsWindow(video))return; autoEmbed=false; SetParent(video,0);
+
+static void Undock(){ if(!video||!IsWindow(video))return; autoEmbed=false; overlay=false; SetParent(video,0);
   LONG_PTR st=GetWindowLongPtrW(video,GWL_STYLE); st&=~WS_CHILD; st|=WS_POPUP|WS_CAPTION|WS_THICKFRAME|WS_SYSMENU;
   SetWindowLongPtrW(video,GWL_STYLE,st); SetWindowPos(video,0,200,100,420,840,SWP_FRAMECHANGED|SWP_SHOWWINDOW|SWP_NOZORDER); embedded=false; }
 static void MirrorStop(){ if(!mirrorOn)return; mCancel=true;
   if(video&&IsWindow(video))PostMessageW(video,WM_CLOSE,0,0);
-  for(int i=0;i<40&&mirrorOn;i++)Sleep(50); mirrorOn=false; embedded=false; video=0; }
+  for(int i=0;i<40&&mirrorOn;i++)Sleep(50); mirrorOn=false; embedded=false; overlay=false; video=0; }
 static void StartMirror(bool safe){ W s=Serial();
   if(s.empty()){ Post(2,L"No authorized device - accept the USB debugging prompt on the phone."); return; }
   if(!scrcpyOk){ Post(3,L"scrcpy.exe missing in "+binDir); return; }
@@ -222,6 +242,7 @@ static void StartMirror(bool safe){ W s=Serial();
   if(mx)cmd+=L" --max-size "+std::to_wstring(mx);
   if(!legacy&&(!audio||safe||sdk<30))cmd+=L" --no-audio";
   if(awake)cmd+=L" --stay-awake";
+  if(safe)cmd+=L" --render-driver=software";
   mCancel=false; mirrorOn=true; embedded=false; autoEmbed=true; video=0; mT0=GetTickCount(); mStartTick=GetTickCount(); mTimeoutNoted=false; Post(5,L"> "+cmd);
   int g=++mGen; W bin=dirOf(scrcpyPath);
   Work([cmd,bin,g]{ int c=Run(cmd,bin,[](const W&l){Post(1,l);},0,&mCancel); if(g==mGen){ mirrorOn=false; PostMessageW(hwnd,WM_MEND,(WPARAM)c,0); } });
@@ -289,10 +310,19 @@ static void Layout(){ if(!hwnd)return; RECT rc; GetClientRect(hwnd,&rc); LW=rc.r
     rQ=RectF(x,qy,w,qh); rLog=RectF(x,qy+qh+10,w,lg); rVid=rCont; }
   else if(view==2){ rRow1=RectF(x,y,w,30); rRow2=RectF(x,y+36,w,26); rVid=RectF(x,y+70,w,max(120.f,h-70)); }
   else rVid=rCont; }
-static void Place(){ Layout(); if(!host)return; RECT v=Px(rVid);
+static void Place(){
+  Layout(); if(!host)return; RECT v=Px(rVid);
   MoveWindow(host,v.left,v.top,v.right-v.left,v.bottom-v.top,TRUE);
   bool show=mirrorOn&&embedded&&(view==2||fs); ShowWindow(host,show?SW_SHOW:SW_HIDE);
-  if(show&&video&&IsWindow(video)){MoveWindow(video,0,0,v.right-v.left,v.bottom-v.top,TRUE); InvalidateRect(host,0,TRUE);} Redraw(); }
+  if(show&&video&&IsWindow(video)){MoveWindow(video,0,0,v.right-v.left,v.bottom-v.top,TRUE); InvalidateRect(host,0,TRUE);}
+  if(overlay&&video&&IsWindow(video)){
+    if(view==2||fs){ RECT hr; GetClientRect(host,&hr); POINT pt{0,0}; MapWindowPoints(host,0,&pt,1);
+      SetWindowPos(video,HWND_TOP,pt.x,pt.y,hr.right-hr.left,hr.bottom-hr.top,SWP_SHOWWINDOW); }
+    else ShowWindow(video,SW_HIDE);
+  }
+  Redraw();
+}
+
 static void DrawSide(Graphics&g){ SolidBrush b(C(0x11151C)); g.FillRectangle(&b,rSide);
   Pen sp(C(0x2A3342),1.f); g.DrawLine(&sp,229.5f,0.f,229.5f,LH);
   Logo(g,RectF(18,18,42,42)); TX(g,L"V Emulator",*fN,C(0xE8EDF5),70,22); TX(g,L"install + mirror",*fT,C(0x8C97A8),70,42);
@@ -380,7 +410,7 @@ static void DrawPlay(Graphics&g){ bool ok=!Serial().empty(); float x=rRow1.X;
   Button(g,RectF(x+4,rRow1.Y,80,30),L"Rotate",ID_ROT,0,ok); Button(g,RectF(x+90,rRow1.Y,100,30),L"Screenshot",ID_SHOT,0,ok);
   float rx=rRow1.X+rRow1.Width;
   Button(g,RectF(rx-100,rRow1.Y,100,30),L"Fullscreen",ID_FS,0,mirrorOn);
-  Button(g,RectF(rx-196,rRow1.Y,90,30),embedded?L"Undock":L"Dock",ID_DOCK,0,mirrorOn);
+  Button(g,RectF(rx-196,rRow1.Y,90,30),embedded?L"Overlay":L"Dock",ID_DOCK,0,mirrorOn);
   float ox=rRow2.X; ox+=Check(g,ox,rRow2.Y+4,L"Audio",ID_AUDIO,audio&&!legacy); ox+=Check(g,ox,rRow2.Y+4,L"Stay awake",ID_AWAKE,awake);
   Button(g,RectF(ox,rRow2.Y,140,24),L"Quality: "+(quality==0?W(L"Light"):(quality==1?W(L"Balanced"):W(L"Max"))),ID_QUAL,2);
   Button(g,RectF(rx-90,rRow2.Y-2,90,26),mirrorOn?L"Stop":L"Start",mirrorOn?ID_STOP:ID_START,mirrorOn?3:1);
@@ -438,7 +468,7 @@ static void Cmd(int id){ switch(id){
   case ID_START: safeTried=false; StartMirror(false); break;
   case ID_STOP: MirrorStop(); Place(); Post(1,L"Mirror stopped."); break;
   case ID_RESTART: safeTried=false; StartMirror(false); break;
-  case ID_DOCK: if(embedded)Undock(); else {autoEmbed=true;mTimeoutNoted=false;mStartTick=GetTickCount();Embed();} Place(); break;
+  case ID_DOCK: if(embedded){ Overlay(); } else { overlay=false; autoEmbed=true; mTimeoutNoted=false; mStartTick=GetTickCount(); Embed(); if(!embedded&&video&&IsWindow(video))Overlay(); } Place(); break;
   case ID_FS: if(mirrorOn){fs=true;Place();} break;
   case ID_FSEXIT: fs=false; Place(); break;
   case ID_BACK: Key(4); break; case ID_HOMEK: Key(3); break; case ID_APPS: Key(187); break;
@@ -449,12 +479,13 @@ static void Cmd(int id){ switch(id){
   Redraw(); }
 static void MirrorTick2(){
   Embed(); Place(); Anim();
-  if(!embedded&&!mTimeoutNoted&&GetTickCount()-mStartTick>15000){
+  if(!embedded&&!overlay&&!mTimeoutNoted&&GetTickCount()-mStartTick>12000){
     mTimeoutNoted=true;
-    if(video&&IsWindow(video)){ Undock(); Post(2,L"Auto-dock timed out - mirror is in its own window. Press Dock to try again."); }
-    else Post(2,L"Mirror window not found yet - check ADB OUTPUT for scrcpy errors.");
+    if(video&&IsWindow(video)){ Overlay(); Post(2,L"Auto-dock timeout - using overlay mode."); }
+    else Post(2,L"Mirror window not found - run Test-Mirror-*.bat inside VEmulator-Portable for diagnosis.");
   }
 }
+
 
 static LRESULT CALLBACK HostProc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(m==WM_ERASEBKGND){ RECT r; GetClientRect(h,&r); HBRUSH b=CreateSolidBrush(0); FillRect((HDC)w,&r,b); DeleteObject(b); return 1; }
@@ -464,6 +495,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){ switch(m){
   case WM_CREATE: hwnd=h; return 0;
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: Paint(); return 0;
+  case WM_MOVE: Place(); return 0;
   case WM_SIZE: Place(); return 0;
   case WM_GETMINMAXINFO:{ MINMAXINFO*i=(MINMAXINFO*)l; i->ptMinTrackSize.x=(LONG)(920*SC); i->ptMinTrackSize.y=(LONG)(580*SC); return 0; }
   case WM_MOUSEMOVE:{ POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; int id=HitAt(p);
