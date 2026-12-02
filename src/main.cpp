@@ -164,6 +164,8 @@ static void Next(){ if(installing>=0||stop)return; W s=Serial();
       if(!c&&bad)c=1; PostMessageW(hwnd,WM_DONE,idx,c); });
     break; }
   Anim(); }
+static void Place();
+static void Anim();
 /* ===== MIRROR: direct positioning, no reparenting ===== */
 static HWND mirrorHwnd=0; static DWORD mirrorPid=0; static HANDLE mirrorProc=0;
 static void PositionMirror(){
