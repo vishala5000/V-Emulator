@@ -313,7 +313,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){ switch(m){
     RECT a=Px(rQ),b=Px(rLog);
     if(view==1&&p.x>=a.left&&p.x<a.right&&p.y>=a.top&&p.y<a.bottom){qScroll=max(0,qScroll-d);Redraw();}
     else if(view==1&&p.x>=b.left&&p.x<b.right&&p.y>=b.top&&p.y<b.bottom){lScroll=max(0,lScroll+d);Redraw();} return 0; }
-  case WM_TIMER: if(w==1)Poll(); else if(w==2){ if(mirrorOn){MirrorTick2();} } else Redraw(); return 0;
+  case WM_TIMER: if(w==1)Poll(); else if(w==2){ if(mirrorOn){Embed();Place();Anim();FindMirrorWindow();PositionMirror();} } else Redraw(); return 0;
   case WM_DROPFILES:{ HDROP hd=(HDROP)w; UINT n=DragQueryFileW(hd,0xFFFFFFFF,0,0); std::vector<W> v;
     for(UINT i=0;i<n;i++){ wchar_t b[4096]; UINT len=DragQueryFileW(hd,i,b,4096); W p(b,len);
       if(dexists(p)){ auto a=findApks(p,3); v.insert(v.end(),a.begin(),a.end()); } else v.push_back(p); }
