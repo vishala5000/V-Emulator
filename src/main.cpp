@@ -35,7 +35,7 @@ typedef std::wstring W;
 #define IDI_APP 101
 enum{ID_INSTALL=1,ID_PLAY,ID_HOMEI,ID_HOMEP,ID_BROWSE,ID_CLRQ,ID_CLRL,ID_AUTO,ID_R,ID_G,ID_D,
 ID_REFRESH,ID_SWITCH,ID_START,ID_STOP,ID_RESTART,ID_DOCK,ID_FS,ID_FSEXIT,ID_BACK,ID_HOMEK,ID_APPS,
-ID_POWER,ID_VUP,ID_VDN,ID_ROT,ID_SHOT,ID_QUAL,ID_AUDIO,ID_AWAKE,ID_FIXADB,ID_DRIVERS};
+ID_POWER,ID_VUP,ID_VDN,ID_ROT,ID_SHOT,ID_QUAL,ID_AUDIO,ID_AWAKE,ID_SAFEMODE,ID_FIXADB,ID_DRIVERS};
 enum{WM_LOG=WM_APP+1,WM_DEVS,WM_DONE,WM_STAT,WM_SDK,WM_MEND};
 static W u2w(const std::string&s){ if(s.empty())return W(); int n=MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),0,0); W w(n,0); MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),&w[0],n); return w; }
 static std::string w2u(const W&w){ if(w.empty())return std::string(); int n=WideCharToMultiByte(CP_UTF8,0,w.data(),(int)w.size(),0,0,0,0); std::string s(n,0); WideCharToMultiByte(CP_UTF8,0,w.data(),(int)w.size(),&s[0],n,0,0); return s; }
@@ -92,6 +92,7 @@ static std::vector<Dev> devs; static int cur=0,sdk=30;
 static std::vector<Item> q; static int installing=-1,qScroll=0;
 static std::deque<Log> logs; static int lScroll=0;
 static std::vector<Hit> hits; static int hover=0,press=0;
+static bool safeMode=false;
 static bool autoInst=true,optR=true,optG=true,optD=false,audio=true,awake=true,safeTried=false,tracked=false;
 static int quality=1,rot=0;
 static std::atomic<bool> stop{false},cancel{false},polling{false},mCancel{false},mirrorOn{false};
@@ -411,7 +412,7 @@ static void DrawPlay(Graphics&g){ bool ok=!Serial().empty(); float x=rRow1.X;
   float rx=rRow1.X+rRow1.Width;
   Button(g,RectF(rx-100,rRow1.Y,100,30),L"Fullscreen",ID_FS,0,mirrorOn);
   Button(g,RectF(rx-196,rRow1.Y,90,30),embedded?L"Overlay":L"Dock",ID_DOCK,0,mirrorOn);
-  float ox=rRow2.X; ox+=Check(g,ox,rRow2.Y+4,L"Audio",ID_AUDIO,audio&&!legacy); ox+=Check(g,ox,rRow2.Y+4,L"Stay awake",ID_AWAKE,awake);
+  float ox=rRow2.X; ox+=Check(g,ox,rRow2.Y+4,L"Audio",ID_AUDIO,audio&&!legacy); ox+=Check(g,ox,rRow2.Y+4,L"Stay awake",ID_AWAKE,awake); ox+=Check(g,ox,rRow2.Y+4,L"Safe mode (fixes GPU crash)",ID_SAFEMODE,safeMode);
   Button(g,RectF(ox,rRow2.Y,140,24),L"Quality: "+(quality==0?W(L"Light"):(quality==1?W(L"Balanced"):W(L"Max"))),ID_QUAL,2);
   Button(g,RectF(rx-90,rRow2.Y-2,90,26),mirrorOn?L"Stop":L"Start",mirrorOn?ID_STOP:ID_START,mirrorOn?3:1);
   Button(g,RectF(rx-180,rRow2.Y-2,84,26),L"Restart",ID_RESTART,0,mirrorOn);
@@ -475,6 +476,7 @@ static void Cmd(int id){ switch(id){
   case ID_POWER: Key(26); break; case ID_VUP: Key(24); break; case ID_VDN: Key(25); break;
   case ID_ROT: Rotate(); break; case ID_SHOT: Shot(); break;
   case ID_QUAL: quality=(quality+1)%3; Stat(L"Quality changed - restart mirror to apply."); break;
+  case ID_SAFEMODE: safeMode=!safeMode; break;
   case ID_AUDIO: audio=!audio; break; case ID_AWAKE: awake=!awake; break; }
   Redraw(); }
 static void MirrorTick2(){
