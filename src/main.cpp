@@ -233,7 +233,8 @@ static void Undock(){ if(!video||!IsWindow(video))return; autoEmbed=false; overl
   SetWindowLongPtrW(video,GWL_STYLE,st); SetWindowPos(video,0,200,100,420,840,SWP_FRAMECHANGED|SWP_SHOWWINDOW|SWP_NOZORDER); embedded=false; }
 static void MirrorStop(){ if(!mirrorOn)return; mCancel=true;
   if(video&&IsWindow(video))PostMessageW(video,WM_CLOSE,0,0);
-  for(int i=0;i<40&&mirrorOn;i++)Sleep(50); mirrorOn=false; embedded=false; overlay=false; video=0; }
+  for(int i=0;i<40&&mirrorOn;i++)Sleep(50); mirrorOn=false; embedded=false; overlay=false; video=0;
+  Work([]{ Post(1,L"Stopping ADB server..."); Run(AdbCmd(L"kill-server",L""),binDir,nullptr,5000); Post(4,L"ADB server stopped."); }); }
 static void StartMirror(bool safe){ W s=Serial();
   if(s.empty()){ Post(2,L"No authorized device - accept the USB debugging prompt on the phone."); return; }
   if(!scrcpyOk){ Post(3,L"scrcpy.exe missing in "+binDir); return; }
@@ -315,7 +316,11 @@ static void Place(){
   Layout(); if(!host)return; RECT v=Px(rVid);
   MoveWindow(host,v.left,v.top,v.right-v.left,v.bottom-v.top,TRUE);
   bool show=mirrorOn&&embedded&&(view==2||fs); ShowWindow(host,show?SW_SHOW:SW_HIDE);
-  if(show&&video&&IsWindow(video)){MoveWindow(video,0,0,v.right-v.left,v.bottom-v.top,TRUE); InvalidateRect(host,0,TRUE);}
+  if(show&&video&&IsWindow(video)){
+    RECT hr; GetClientRect(host,&hr);
+    MoveWindow(video,hr.left,hr.top,hr.right-hr.left,hr.bottom-hr.top,TRUE);
+    InvalidateRect(host,0,TRUE);
+  }
   if(overlay&&video&&IsWindow(video)){
     if(view==2||fs){ RECT hr; GetClientRect(host,&hr); POINT pt{0,0}; MapWindowPoints(host,0,&pt,1);
       SetWindowPos(video,HWND_TOP,pt.x,pt.y,hr.right-hr.left,hr.bottom-hr.top,SWP_SHOWWINDOW); }
@@ -323,6 +328,7 @@ static void Place(){
   }
   Redraw();
 }
+
 
 static void DrawSide(Graphics&g){ SolidBrush b(C(0x11151C)); g.FillRectangle(&b,rSide);
   Pen sp(C(0x2A3342),1.f); g.DrawLine(&sp,229.5f,0.f,229.5f,LH);
@@ -505,7 +511,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){ switch(m){
     if(id!=hover){ hover=id; tip.clear(); for(auto&x:hits)if(x.id==id){tip=x.tip;break;} Redraw(); } return 0; }
   case WM_MOUSELEAVE: tracked=false; if(hover){hover=0;tip.clear();Redraw();} return 0;
   case WM_SETCURSOR: if(LOWORD(l)==HTCLIENT){ POINT p; GetCursorPos(&p); ScreenToClient(h,&p); SetCursor(LoadCursorW(0,HitAt(p)?IDC_HAND:IDC_ARROW)); return TRUE; } break;
-  case WM_LBUTTONDOWN:{ POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; press=HitAt(p); if(press){SetCapture(h);Redraw();} return 0; }
+  case WM_LBUTTONDOWN:{ POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; if(embedded&&video&&view==2){ RECT vr=Px(rVid); if(p.x>=vr.left&&p.x<vr.right&&p.y>=vr.top&&p.y<vr.bottom) SetFocus(video); } press=HitAt(p); if(press){SetCapture(h);Redraw();} return 0; }
   case WM_LBUTTONUP:{ POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; int id=HitAt(p); if(GetCapture()==h)ReleaseCapture();
     int old=press; press=0; if(old&&old==id)Cmd(old); Redraw(); return 0; }
   case WM_MOUSEWHEEL:{ POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)}; ScreenToClient(h,&p); int d=GET_WHEEL_DELTA_WPARAM(w)/120;
