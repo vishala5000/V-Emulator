@@ -96,7 +96,7 @@ static bool autoInst=true,optR=true,optG=true,optD=false,audio=true,awake=true,s
 static int quality=1,rot=0;
 static std::atomic<bool> stop{false},cancel{false},polling{false},mCancel{false},mirrorOn{false};
 static std::atomic<int> nwork{0},mGen{0};
-static HWND video=0; static bool embedded=false,autoEmbed=true; static DWORD mT0=0;
+static HWND video=0; static bool embedded=false,autoEmbed=true; static DWORD mT0=0; static DWORD mStartTick=0; static bool mTimeoutNoted=false;
 static Font *fBig,*fH,*fN,*fB,*fBtn,*fS,*fT,*fM; static Bitmap* logo=0;
 static HDC mdc=0; static HBITMAP mbmp=0; static HGDIOBJ mold=0; static int mw=0,mh=0;
 static RectF rSide,rHead,rCont,rStat,rDrop,rOpt,rQ,rLog,rVid,rRow1,rRow2;
@@ -169,14 +169,44 @@ static void Next(){ if(installing>=0||stop)return; W s=Serial();
       if(!c&&bad)c=1; PostMessageW(hwnd,WM_DONE,idx,c); });
     break; }
   Anim(); }
-static void Embed(){ if(!mirrorOn||!autoEmbed)return;
+#ifndef PROCESS_QUERY_LIMITED_INFORMATION
+#define PROCESS_QUERY_LIMITED_INFORMATION 0x1000
+#endif
+struct EnumData{ HWND found; DWORD self; };
+typedef BOOL (WINAPI *QFPINW)(HANDLE,DWORD,LPWSTR,PDWORD);
+static BOOL CALLBACK EnumScrcpy(HWND h,LPARAM lp){
+  EnumData*d=(EnumData*)lp;
+  if(!IsWindowVisible(h))return TRUE;
+  DWORD pid=0; GetWindowThreadProcessId(h,&pid);
+  if(pid==0||pid==d->self)return TRUE;
+  wchar_t cls[64]; GetClassNameW(h,cls,64); W c=low(cls);
+  bool maybe = c.find(L"sdl")!=W::npos;
+  if(!maybe){ wchar_t t[512]; t[0]=0; GetWindowTextW(h,t,512); if(W(t).find(mTitle)==W::npos)return TRUE; }
+  HANDLE pr=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid); if(!pr)return TRUE;
+  HMODULE k=GetModuleHandleW(L"kernel32.dll"); QFPINW q=(QFPINW)GetProcAddress(k,"QueryFullProcessImageNameW");
+  if(q){ wchar_t exe[1024]; DWORD sz=1024; if(q(pr,0,exe,&sz)){ W p=low(exe); if(p.find(L"scrcpy.exe")!=W::npos){ d->found=h; CloseHandle(pr); return FALSE; } } }
+  CloseHandle(pr); return TRUE;
+}
+static void Embed(){
+  if(!mirrorOn||!autoEmbed)return;
   if(embedded){ if(!IsWindow(video)){embedded=false;video=0;} return; }
-  if(!video)video=FindWindowW(0,mTitle.c_str()); if(!video||!IsWindow(video))return;
+  if(!video){
+    video=FindWindowW(0,mTitle.c_str());
+    if(!video){ EnumData d{0,GetCurrentProcessId()}; EnumWindows(EnumScrcpy,(LPARAM)&d); video=d.found; }
+  }
+  if(!video||!IsWindow(video))return;
   LONG_PTR st=GetWindowLongPtrW(video,GWL_STYLE);
-  st&=~(WS_POPUP|WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_BORDER|WS_DLGFRAME); st|=WS_CHILD;
+  st&=~(WS_POPUP|WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_BORDER|WS_DLGFRAME);
+  st|=WS_CHILD|WS_VISIBLE;
   SetWindowLongPtrW(video,GWL_STYLE,st);
   SetWindowLongPtrW(video,GWL_EXSTYLE,GetWindowLongPtrW(video,GWL_EXSTYLE)&~(WS_EX_APPWINDOW|WS_EX_WINDOWEDGE|WS_EX_CLIENTEDGE|WS_EX_DLGMODALFRAME|WS_EX_TOPMOST));
-  SetParent(video,host); embedded=true; }
+  SetParent(video,host);
+  SetWindowPos(video,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED|SWP_SHOWWINDOW);
+  embedded=true;
+  Post(4,L"Mirror docked into panel.");
+  if(view==2)SetFocus(video);
+}
+
 static void Undock(){ if(!video||!IsWindow(video))return; autoEmbed=false; SetParent(video,0);
   LONG_PTR st=GetWindowLongPtrW(video,GWL_STYLE); st&=~WS_CHILD; st|=WS_POPUP|WS_CAPTION|WS_THICKFRAME|WS_SYSMENU;
   SetWindowLongPtrW(video,GWL_STYLE,st); SetWindowPos(video,0,200,100,420,840,SWP_FRAMECHANGED|SWP_SHOWWINDOW|SWP_NOZORDER); embedded=false; }
@@ -188,11 +218,11 @@ static void StartMirror(bool safe){ W s=Serial();
   if(!scrcpyOk){ Post(3,L"scrcpy.exe missing in "+binDir); return; }
   MirrorStop(); mTitle=L"VEmuMirror_"+std::to_wstring(GetTickCount64());
   int bit=safe?4:(quality==0?4:(quality==1?8:16)), mx=safe?1024:(quality==0?1024:(quality==1?1280:0)), fps=safe?30:(quality==0?30:60);
-  W cmd=qt(scrcpyPath)+L" -s "+qt(s)+L" --window-title "+qt(mTitle)+L" --window-borderless --window-x 32000 --window-y 32000 -b "+std::to_wstring(bit)+L"M --max-fps "+std::to_wstring(fps);
+  W cmd=qt(scrcpyPath)+L" -s "+qt(s)+L" --window-title "+qt(mTitle)+L" --window-borderless -b "+std::to_wstring(bit)+L"M --max-fps "+std::to_wstring(fps);
   if(mx)cmd+=L" --max-size "+std::to_wstring(mx);
   if(!legacy&&(!audio||safe||sdk<30))cmd+=L" --no-audio";
   if(awake)cmd+=L" --stay-awake";
-  mCancel=false; mirrorOn=true; embedded=false; autoEmbed=true; video=0; mT0=GetTickCount();
+  mCancel=false; mirrorOn=true; embedded=false; autoEmbed=true; video=0; mT0=GetTickCount(); mStartTick=GetTickCount(); mTimeoutNoted=false; Post(5,L"> "+cmd);
   int g=++mGen; W bin=dirOf(scrcpyPath);
   Work([cmd,bin,g]{ int c=Run(cmd,bin,[](const W&l){Post(1,l);},0,&mCancel); if(g==mGen){ mirrorOn=false; PostMessageW(hwnd,WM_MEND,(WPARAM)c,0); } });
   view=2; Post(4,W(L"Mirror starting (")+ profName +L" tools)..."); Anim(); }
@@ -262,7 +292,7 @@ static void Layout(){ if(!hwnd)return; RECT rc; GetClientRect(hwnd,&rc); LW=rc.r
 static void Place(){ Layout(); if(!host)return; RECT v=Px(rVid);
   MoveWindow(host,v.left,v.top,v.right-v.left,v.bottom-v.top,TRUE);
   bool show=mirrorOn&&embedded&&(view==2||fs); ShowWindow(host,show?SW_SHOW:SW_HIDE);
-  if(show&&video&&IsWindow(video))MoveWindow(video,0,0,v.right-v.left,v.bottom-v.top,TRUE); Redraw(); }
+  if(show&&video&&IsWindow(video)){MoveWindow(video,0,0,v.right-v.left,v.bottom-v.top,TRUE); InvalidateRect(host,0,TRUE);} Redraw(); }
 static void DrawSide(Graphics&g){ SolidBrush b(C(0x11151C)); g.FillRectangle(&b,rSide);
   Pen sp(C(0x2A3342),1.f); g.DrawLine(&sp,229.5f,0.f,229.5f,LH);
   Logo(g,RectF(18,18,42,42)); TX(g,L"V Emulator",*fN,C(0xE8EDF5),70,22); TX(g,L"install + mirror",*fT,C(0x8C97A8),70,42);
@@ -408,7 +438,7 @@ static void Cmd(int id){ switch(id){
   case ID_START: safeTried=false; StartMirror(false); break;
   case ID_STOP: MirrorStop(); Place(); Post(1,L"Mirror stopped."); break;
   case ID_RESTART: safeTried=false; StartMirror(false); break;
-  case ID_DOCK: if(embedded)Undock(); else {autoEmbed=true;Embed();} Place(); break;
+  case ID_DOCK: if(embedded)Undock(); else {autoEmbed=true;mTimeoutNoted=false;mStartTick=GetTickCount();Embed();} Place(); break;
   case ID_FS: if(mirrorOn){fs=true;Place();} break;
   case ID_FSEXIT: fs=false; Place(); break;
   case ID_BACK: Key(4); break; case ID_HOMEK: Key(3); break; case ID_APPS: Key(187); break;
@@ -417,6 +447,15 @@ static void Cmd(int id){ switch(id){
   case ID_QUAL: quality=(quality+1)%3; Stat(L"Quality changed - restart mirror to apply."); break;
   case ID_AUDIO: audio=!audio; break; case ID_AWAKE: awake=!awake; break; }
   Redraw(); }
+static void MirrorTick2(){
+  Embed(); Place(); Anim();
+  if(!embedded&&!mTimeoutNoted&&GetTickCount()-mStartTick>15000){
+    mTimeoutNoted=true;
+    if(video&&IsWindow(video)){ Undock(); Post(2,L"Auto-dock timed out - mirror is in its own window. Press Dock to try again."); }
+    else Post(2,L"Mirror window not found yet - check ADB OUTPUT for scrcpy errors.");
+  }
+}
+
 static LRESULT CALLBACK HostProc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(m==WM_ERASEBKGND){ RECT r; GetClientRect(h,&r); HBRUSH b=CreateSolidBrush(0); FillRect((HDC)w,&r,b); DeleteObject(b); return 1; }
   if(m==WM_LBUTTONDOWN||m==WM_MOUSEACTIVATE){ HWND k=GetWindow(h,GW_CHILD); if(k)SetFocus(k); if(m==WM_MOUSEACTIVATE)return MA_ACTIVATE; }
@@ -439,7 +478,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){ switch(m){
     RECT a=Px(rQ),b=Px(rLog);
     if(view==1&&p.x>=a.left&&p.x<a.right&&p.y>=a.top&&p.y<a.bottom){qScroll=max(0,qScroll-d);Redraw();}
     else if(view==1&&p.x>=b.left&&p.x<b.right&&p.y>=b.top&&p.y<b.bottom){lScroll=max(0,lScroll+d);Redraw();} return 0; }
-  case WM_TIMER: if(w==1)Poll(); else if(w==2){ if(mirrorOn){Embed();Place();Anim();} } else Redraw(); return 0;
+  case WM_TIMER: if(w==1)Poll(); else if(w==2){ if(mirrorOn){MirrorTick2();} } else Redraw(); return 0;
   case WM_DROPFILES:{ HDROP hd=(HDROP)w; UINT n=DragQueryFileW(hd,0xFFFFFFFF,0,0); std::vector<W> v;
     for(UINT i=0;i<n;i++){ wchar_t b[4096]; UINT len=DragQueryFileW(hd,i,b,4096); W p(b,len);
       if(dexists(p)){ auto a=findApks(p,3); v.insert(v.end(),a.begin(),a.end()); } else v.push_back(p); }
